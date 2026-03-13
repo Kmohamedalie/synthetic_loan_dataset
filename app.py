@@ -5,11 +5,11 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 
 # Page configuration
-st.set_page_config(page_title="Loan Data Insights", layout="wide")
+st.set_page_config(page_title="Loan Approval Simulator", layout="wide")
 sns.set_style("whitegrid")
 
 # Title
-st.title("🏦 Loan Data Generator & Explorer")
+st.title("🏦 Loan Data Generator & Approval Simulator")
 
 # --- Sidebar ---
 st.sidebar.header("Data Settings")
@@ -27,51 +27,79 @@ def generate_data(n, seed_val):
         'Existing_Loans': np.random.randint(0, 5, size=n),
         'DTI_Ratio': np.round(np.random.uniform(0.1, 0.6, size=n), 2)
     }
-    return pd.DataFrame(data)
+    df = pd.DataFrame(data)
+    
+    # --- ADDING LOAN APPROVAL LOGIC ---
+    # Logic: Approved if (Credit Score > 650 AND DTI < 0.4) OR (Income > 100k AND Credit Score > 600)
+    cond1 = (df['Credit_Score'] > 650) & (df['DTI_Ratio'] < 0.45)
+    cond2 = (df['Annual_Income'] > 90000) & (df['Credit_Score'] > 600)
+    
+    df['Loan_Status'] = np.where(cond1 | cond2, 'Approved', 'Rejected')
+    return df
 
 df = generate_data(n_customers, seed)
 
 # --- Create Tabs ---
-tab1, tab2 = st.tabs(["📄 Data Preview", "📊 Exploratory Analysis"])
+tab1, tab2, tab3 = st.tabs(["📄 Data Preview", "📊 Exploratory Analysis", "🤖 Approval Logic"])
 
 with tab1:
     st.subheader("Dataset Preview")
     st.dataframe(df.head(100), use_container_width=True)
-    
-    # Download Button
     csv = df.to_csv(index=False).encode('utf-8')
     st.download_button("📩 Download CSV", data=csv, file_name='loan_data.csv', mime='text/csv')
 
 with tab2:
     st.subheader("Statistical Overview")
     
-    # 1. Key Metrics
-    col1, col2, col3 = st.columns(3)
+    # Key Metrics
+    col1, col2, col3, col4 = st.columns(4)
     col1.metric("Avg Income", f"${df['Annual_Income'].mean():,.0f}")
     col2.metric("Avg Credit Score", int(df['Credit_Score'].mean()))
     col3.metric("Avg DTI Ratio", f"{df['DTI_Ratio'].mean():.2f}")
+    
+    # Calculate Approval Rate
+    app_rate = (df['Loan_Status'] == 'Approved').mean() * 100
+    col4.metric("Approval Rate", f"{app_rate:.1f}%")
 
     st.divider()
 
-    # 2. Distributions & Relationships
+    # Distributions & Relationships
     row1_col1, row1_col2 = st.columns(2)
 
     with row1_col1:
-        st.write("**Age vs. Credit Score**")
+        st.write("**Approval Status by Credit Score**")
         fig1, ax1 = plt.subplots()
-        sns.scatterplot(data=df.sample(1000), x='Age', y='Credit_Score', alpha=0.5, ax=ax1)
+        sns.kdeplot(data=df, x='Credit_Score', hue='Loan_Status', fill=True, common_norm=False, ax=ax1)
         st.pyplot(fig1)
 
     with row1_col2:
         st.write("**Feature Correlations**")
         fig2, ax2 = plt.subplots()
-        corr = df.corr()
-        sns.heatmap(corr, annot=True, cmap='coolwarm', fmt=".2f", ax=ax2)
+        # Convert Status to numeric for heatmap
+        temp_df = df.copy()
+        temp_df['Loan_Status'] = temp_df['Loan_Status'].map({'Approved': 1, 'Rejected': 0})
+        sns.heatmap(temp_df.corr(), annot=True, cmap='RdYlGn', fmt=".2f", ax=ax2)
         st.pyplot(fig2)
 
-    # 3. Boxplots for Outliers
-    st.write("**Feature Ranges (Boxplots)**")
-    selected_feat = st.selectbox("Select Feature to Visualize", ['Annual_Income', 'Credit_Score', 'DTI_Ratio'])
-    fig3, ax3 = plt.subplots(figsize=(10, 4))
-    sns.boxplot(x=df[selected_feat], color='lightgreen', ax=ax3)
-    st.pyplot(fig3)
+with tab3:
+    st.subheader("How are loans approved?")
+    st.info("""
+    **The Simulation Logic:**
+    A loan is marked as **Approved** if it meets one of these criteria:
+    1. **Credit Strength:** Credit Score > 650 AND Debt-to-Income (DTI) < 0.45.
+    2. **High Earner:** Annual Income > $90,000 AND Credit Score > 600.
+    """)
+    
+    # Interaction: Test a custom customer
+    st.write("### Test the Logic")
+    c1, c2, c3 = st.columns(3)
+    test_income = c1.number_input("Annual Income", value=50000)
+    test_score = c2.slider("Credit Score", 300, 850, 700)
+    test_dti = c3.slider("DTI Ratio", 0.1, 0.6, 0.3)
+    
+    is_approved = (test_score > 650 and test_dti < 0.45) or (test_income > 90000 and test_score > 600)
+    
+    if is_approved:
+        st.success("✅ Result: Approved")
+    else:
+        st.error("❌ Result: Rejected")
